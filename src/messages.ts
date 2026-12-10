@@ -57,9 +57,22 @@ export function pluginNotice(text: string, summary: string): UserMessage {
 /**
  * 组装推理退化提醒。
  *
- * 刻意点明「重复不等于想得更细」：退化期的输出读起来像在认真铺陈，若不说明，模型可能
- * 把重复当成详尽而继续加码。给的两条出路是具体的——给结论，或换一个与前面不同的动作，
- * 而不是「请继续努力」这类没有落点的督促。
+ * **本插件在做的事，是代替人开口。** 模型不是不知道自己在空转——实测（2026-10-05，会话
+ * `session-be06f388`）那个 97% 重复的崩溃步里，模型自己写下了「嗯，我注意到我有点过度
+ * 思考了。直接写。」，然后继续空转了 16000 字。**它识别得出异常，缺的是约束**；而同一个
+ * 使用者在那类空转里只说一句「停止」，下一个 turn 的峰值就落到 38%（2026-12-10，会话
+ * `session-a1d8036b`）。所以提醒要写成**人会说出的那种句子**，而不是一份统计报告。
+ *
+ * 三条实测撑起了现在的形态：
+ *
+ * 1. 旧版以陈述句开头（「你上一步的思考在重复自己——重复率 91%」）加解释，turn 47–58
+ *    连发 11 条，峰值只从 99% 降到 91%——**委婉的陈述不构成约束**，所以第一句必须是禁令。
+ * 2. 使用者的原话只有 17 个字，点名要停的词、并给出下一步——**短、指名、有落点**。
+ * 3. 「重复不等于更仔细」这类澄清可以不要：模型既然理解得出自己在异常状态，就不需要
+ *    再被告知重复的性质。
+ *
+ * 重复率百分比不进正文，它仍在 `console.debug` 诊断行里，排查时看那儿。
+ * **这条文案的疗效尚未重新标定**：README 记载的 89%–91% 回落率对应的是旧文案。
  * @param turn - 产出该思考的 turn。
  * @param step - 产出该思考的 step。
  * @param metrics - 那一步思考的重复度量化结果。
@@ -72,23 +85,21 @@ export function degenerationText(
   metrics: RepetitionMetrics,
   reminder = 1,
 ): string {
-  const head = reminder > 1
-    ? `⚠️ 推理退化提醒（应变，第 ${reminder} 次）：你仍然在重复自己——上一步`
-    : '⚠️ 推理退化提醒（应变）：你上一步'
-  const where = `（turn ${turn} step ${step}）的思考在重复自己——重复率 `
-    + `${(metrics.ratio * 100).toFixed(0)}%（${metrics.units} 个片段里有 `
-    + `${metrics.repeated} 个出现 3 次以上）`
+  const nth = reminder > 1 ? `（第 ${reminder} 次）` : ''
   const top = metrics.top.slice(0, TOP_UNITS_SHOWN)
     .map(entry => `「${entry.unit.length <= TOP_UNIT_MAX_CHARS ? entry.unit : `${entry.unit.slice(0, TOP_UNIT_MAX_CHARS)}…`}」×${entry.count}`)
     .join('、')
   // `top` 只收出现 ≥ `REPEAT_MIN_COUNT` 次的片段，所以它为空**等价于**重复率为 0。
   // `repetitionThreshold: 0` 是合法配置（阈值校验允许 0，等于「任何一步都提醒」），
-  // 那条路径下必须省略这一句，否则会拼出「最高频的是 。」这种残句。
-  const highlight = top === '' ? '' : `，最高频的是 ${top}`
-  return `${head}${where}${highlight}。`
-    + '重复不等于想得更细，它是原地打转：这些片段没有带来新信息。'
-    + '现在检查手上已有的信息够不够完成任务——够就直接给结论，'
-    + '不够就换一个与前面不同的动作去取，而不是把同一句话再写一遍。'
+  // 那条路径下点名会落空，必须退回泛指——否则第一句会拼成「停止在思考里写。」
+  if (top === '') {
+    return `⚠️ 应变${nth}：停止在思考里重复自己。\n\n`
+      + '现在直接做：该调工具就调工具，该给结论就直接写出来。'
+  }
+  // 括号里那句是证据，不是解释：点名之后立刻给「凭什么这样说」，禁令才不会读成空口指责。
+  return `⚠️ 应变${nth}：停止在思考里写${top}`
+    + `（turn ${turn} step ${step}，${metrics.units} 个片段里 ${metrics.repeated} 个是它们）。\n\n`
+    + '现在直接做：该调工具就调工具，该给结论就直接写出来。'
 }
 
 /**

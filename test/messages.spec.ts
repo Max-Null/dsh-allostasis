@@ -56,10 +56,19 @@ describe('pluginNotice', () => {
 })
 
 describe('degenerationText', () => {
-  it('点明位置、重复率与样本量——判据的三个数都要在，模型才知道这不是泛泛的督促', () => {
+  it('以命令开头并点名要停的词——委婉的陈述句实测压不住退化', () => {
+    const text = degenerationText(12, 43, metrics())
+    expect(text.startsWith('⚠️ 应变：停止在思考里写')).toBe(true)
+    expect(text).toContain('「好」×49')
+    // 2026-12-10 起正文不再报重复率：使用者自己的判断是「委婉的效果不好，强制要求停止才管用」。
+    // 数字仍在 `console.debug` 诊断行里。
+    expect(text).not.toContain('60%')
+    expect(text).not.toContain('重复率')
+  })
+
+  it('点明位置与样本量——让禁令不是空口指责', () => {
     const text = degenerationText(12, 43, metrics())
     expect(text).toContain('turn 12 step 43')
-    expect(text).toContain('60%')
     expect(text).toContain('46 个片段')
     expect(text).toContain('31 个')
   })
@@ -72,14 +81,16 @@ describe('degenerationText', () => {
     expect(text).toContain('「做」×32')
   })
 
-  it('没有达到次数的片段时不拼「最高频的是 。」——阈值 0 是合法配置，这条路径可达', () => {
+  it('没有达到次数的片段时退回泛指——阈值 0 是合法配置，不能让第一句断在半截', () => {
     // `top` 为空等价于重复率为 0（top 只收出现 ≥3 次的片段）。2026-10-02 在隔离实例上
-    // 把 repetitionThreshold 压到 0 做触发验证时，正文拼出了「最高频的是 。」这种残句。
+    // 把 repetitionThreshold 压到 0 做触发验证时，正文拼出过「最高频的是 。」这种残句；
+    // 点名落空时退回泛指，不留悬空的引号与破折号。
     const text = degenerationText(1, 1, metrics({ units: 16, repeated: 0, ratio: 0, top: [] }))
-    expect(text).not.toContain('最高频的是')
-    expect(text).toContain('16 个片段里有 0 个出现 3 次以上')
+    expect(text).toContain('停止在思考里重复自己')
+    expect(text).not.toContain('「')
+    expect(text).not.toContain('停止在思考里写。')
     // 省掉一句之后正文仍要完整收尾，不能断在半截
-    expect(text.endsWith('而不是把同一句话再写一遍。')).toBe(true)
+    expect(text.endsWith('该给结论就直接写出来。')).toBe(true)
   })
 
   it('最多列举三个——再多就成了把碎片复述一遍', () => {
@@ -100,16 +111,17 @@ describe('degenerationText', () => {
   })
 
   it('第一次不带序号，第二次起换口径——措辞一成不变的重复提醒就是纯噪音', () => {
-    expect(degenerationText(1, 1, metrics())).toContain('推理退化提醒（应变）：你上一步')
+    expect(degenerationText(1, 1, metrics())).toContain('⚠️ 应变：停止在思考里写')
     expect(degenerationText(1, 1, metrics(), 1)).not.toContain('第 1 次')
-    expect(degenerationText(1, 1, metrics(), 2)).toContain('第 2 次')
-    expect(degenerationText(1, 1, metrics(), 2)).toContain('你仍然在重复自己')
+    expect(degenerationText(1, 1, metrics(), 2)).toContain('⚠️ 应变（第 2 次）：停止在思考里写')
   })
 
-  it('给出两条具体出路——够就给结论，不够就换个动作', () => {
+  it('给出一条具体动作——不是「请继续努力」，而是调工具或写结论', () => {
     const text = degenerationText(1, 1, metrics())
-    expect(text).toContain('够就直接给结论')
-    expect(text).toContain('换一个与前面不同的动作')
+    expect(text).toContain('该调工具就调工具')
+    expect(text).toContain('该给结论就直接写出来')
+    // 不再解释重复的性质：模型识别得出自己处在异常状态，缺的是指令而不是知识。
+    expect(text).not.toContain('重复不等于')
   })
 })
 
