@@ -24,7 +24,9 @@ import { SOURCE_KIND } from './name.ts'
 import type { RepetitionMetrics } from './repetition.ts'
 import type { TailShape } from './tail.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+import type {} from '@deepseek-ai/dsh-llm/types'
+
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** 应变注入的即时提醒：语言漂移锚定与推理退化提醒共用这一个生产者身份。 */
     'plugin:dsh-allostasis': { kind: typeof SOURCE_KIND } & ContextFormed
